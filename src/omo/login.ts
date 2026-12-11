@@ -22,6 +22,7 @@ export type OmoAuthProvider = {
 
 export type OmoLoginEvent =
   | { type: 'url'; url: string }
+  | { type: 'device'; url: string; code: string }
   | { type: 'progress'; text: string }
   | { type: 'select'; requestId: string; title: string; options: string[] }
   | { type: 'input'; requestId: string; title: string; placeholder: string | undefined }
@@ -60,6 +61,11 @@ export async function startOmoLogin({
     switch (record.type) {
       case 'auth_login_url':
         if (record.provider === provider) onEvent({ type: 'url', url: String(record.url) })
+        return
+      case 'device_code':
+        if (record.provider === provider && typeof record.verificationUri === 'string' && typeof record.userCode === 'string') {
+          onEvent({ type: 'device', url: record.verificationUri, code: record.userCode })
+        }
         return
       case 'auth_login_progress':
         if (record.provider === provider) onEvent({ type: 'progress', text: String(record.text ?? '') })

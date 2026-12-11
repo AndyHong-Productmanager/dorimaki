@@ -32,6 +32,11 @@ export async function startOmoLogin({ provider, onEvent, }) {
                 if (record.provider === provider)
                     onEvent({ type: 'url', url: String(record.url) });
                 return;
+            case 'device_code':
+                if (record.provider === provider && typeof record.verificationUri === 'string' && typeof record.userCode === 'string') {
+                    onEvent({ type: 'device', url: record.verificationUri, code: record.userCode });
+                }
+                return;
             case 'auth_login_progress':
                 if (record.provider === provider)
                     onEvent({ type: 'progress', text: String(record.text ?? '') });

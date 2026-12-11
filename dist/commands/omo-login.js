@@ -1,20 +1,23 @@
-// /login for the omo engine: browser (OAuth) sign-in through omo's
-// `login_start` RPC, rendered as one ephemeral Discord message.
-//
-// API keys are deliberately not accepted here; they are entered on the bot
-// machine with the omo CLI so they never travel through Discord.
+// /login for the omo engine: OAuth through `login_start` and API keys
+// imported from owner-only local files, rendered as an ephemeral message.
 //
 // CustomId patterns (hash keys the login state):
 //   omo_login_provider:<hash>  provider select
+//   omo_login_api_provider:<hash>  API key provider select
+//   omo_login_api_import:<hash>    local file modal button
+//   omo_login_api_file:<hash>      local file modal submission
 //   omo_login_select:<hash>    a select dialog omo raised mid-login
 //   omo_login_input:<hash>     button that opens the code/URL modal
 //   omo_login_cancel:<hash>    cancel button
 //   omo_login_modal:<hash>     code/URL modal submission
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, } from 'discord.js';
+import { ActionRowBuilder, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle, } from 'discord.js';
 import crypto from 'node:crypto';
 import { createLogger, LogPrefix } from '../logger.js';
+import { listOmoApiKeyProviders } from '../omo/api-login.js';
 import { listOmoOAuthProviders, startOmoLogin } from '../omo/login.js';
 import { clearModelListCache } from '../session-handler/model-utils.js';
+import { buildOmoApiProviderMenu, importOmoApiKeyFile, showOmoApiKeyFileModal } from './omo-api-login-ui.js';
+import { renderOmoLoginComponents, renderOmoLoginContent } from './omo-login-view.js';
 const logger = createLogger(LogPrefix.LOGIN);
 const LOGIN_TTL_MS = 15 * 60 * 1000;
 const PROGRESS_RENDER_INTERVAL_MS = 1500;
@@ -34,63 +37,13 @@ function createState(interaction) {
 function stateFromCustomId(customId) {
     return logins.get(customId.slice(customId.indexOf(':') + 1));
 }
-function renderContent(state) {
-    const name = state.providerId ? state.providers.get(state.providerId) ?? state.providerId : '';
-    const lines = [`**omo login: ${name}**`];
-    if (state.result) {
-        lines.push(state.result.success
-            ? `✅ Signed in to ${name}. Its models now show up in /model.`
-            : `✗ Login failed: ${state.result.error ?? 'unknown error'}`);
-        return lines.join('\n');
-    }
-    if (state.url)
-        lines.push(`1. [Open the sign-in page](${state.url}) and finish signing in.`);
-    if (state.pendingInput) {
-        lines.push(`2. If the browser ends on a localhost page that does not load, copy the whole address from the address bar and press **Paste code / URL**.`);
-    }
-    if (state.pendingSelect)
-        lines.push(state.pendingSelect.title);
-    for (const text of state.progress.slice(-3))
-        lines.push(`> ${text.slice(0, 300)}`);
-    if (!state.url && !state.pendingSelect && state.progress.length === 0)
-        lines.push('Starting login...');
-    return lines.join('\n').slice(0, 2000);
-}
-function renderComponents(state) {
-    if (state.result)
-        return [];
-    const rows = [];
-    if (state.pendingSelect) {
-        const menu = new StringSelectMenuBuilder()
-            .setCustomId(`omo_login_select:${state.hash}`)
-            .setPlaceholder('Choose an option')
-            .addOptions(state.pendingSelect.options.slice(0, 25).map((option) => ({
-            label: option.slice(0, 100),
-            value: option.slice(0, 100),
-        })));
-        rows.push(new ActionRowBuilder().addComponents(menu));
-    }
-    const buttons = [];
-    if (state.pendingInput) {
-        buttons.push(new ButtonBuilder()
-            .setCustomId(`omo_login_input:${state.hash}`)
-            .setLabel('Paste code / URL')
-            .setStyle(ButtonStyle.Primary));
-    }
-    buttons.push(new ButtonBuilder()
-        .setCustomId(`omo_login_cancel:${state.hash}`)
-        .setLabel('Cancel')
-        .setStyle(ButtonStyle.Secondary));
-    rows.push(new ActionRowBuilder().addComponents(...buttons));
-    return rows;
-}
 async function render(state) {
     if (state.renderTimer) {
         clearTimeout(state.renderTimer);
         state.renderTimer = undefined;
     }
     state.lastRender = Date.now();
-    await state.interaction.editReply({ content: renderContent(state), components: renderComponents(state) })
+    await state.interaction.editReply({ content: renderOmoLoginContent(state), components: renderOmoLoginComponents(state) })
         .catch((e) => logger.warn('[OMO LOGIN] failed to update login message:', e));
 }
 function scheduleProgressRender(state) {
@@ -101,33 +54,43 @@ function scheduleProgressRender(state) {
 }
 export async function handleOmoLoginCommand(interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    const providers = await listOmoOAuthProviders().catch((e) => e);
+    const [providers, apiProviders] = await Promise.all([
+        listOmoOAuthProviders().catch((e) => e),
+        listOmoApiKeyProviders().catch((e) => e),
+    ]);
     if (providers instanceof Error) {
         await interaction.editReply({ content: `Failed to load omo providers: ${providers.message}` });
         return;
     }
-    if (providers.length === 0) {
-        await interaction.editReply({ content: 'omo reports no providers with browser sign-in.' });
+    if (apiProviders instanceof Error) {
+        await interaction.editReply({ content: `Failed to load omo providers: ${apiProviders.message}` });
+        return;
+    }
+    if (providers.length === 0 && apiProviders.length === 0) {
+        await interaction.editReply({ content: 'omo reports no providers available for sign-in.' });
         return;
     }
     const state = createState(interaction);
-    for (const provider of providers)
+    for (const provider of [...providers, ...apiProviders])
         state.providers.set(provider.id, provider.name);
-    const menu = new StringSelectMenuBuilder()
+    const menu = providers.length ? new StringSelectMenuBuilder()
         .setCustomId(`omo_login_provider:${state.hash}`)
         .setPlaceholder('Select a provider to sign in')
         .addOptions(providers.slice(0, 25).map((provider) => ({
         label: `${provider.name}${provider.configured ? ' ✓' : ''}`.slice(0, 100),
         value: provider.id,
         description: provider.configured ? 'Signed in - select to add or refresh an account' : 'Not signed in',
-    })));
+    }))) : undefined;
+    const apiMenu = apiProviders.length ? buildOmoApiProviderMenu(state.hash, apiProviders) : undefined;
     await interaction.editReply({
         content: [
             '**omo login**',
-            'Select a provider to sign in with your browser.',
-            'For API key providers, run `omo` on the bot machine and use its `/login` there, so keys never pass through Discord.',
+            'Choose a browser or headless OAuth provider, or import an API key from a private file on the bot machine.',
         ].join('\n'),
-        components: [new ActionRowBuilder().addComponents(menu)],
+        components: [
+            ...(menu ? [new ActionRowBuilder().addComponents(menu)] : []),
+            ...(apiMenu ? [apiMenu] : []),
+        ],
     });
 }
 export async function handleOmoLoginSelect(interaction) {
@@ -141,6 +104,12 @@ export async function handleOmoLoginSelect(interaction) {
     const value = interaction.values[0];
     if (!value)
         return;
+    if (interaction.customId.startsWith('omo_login_api_provider:')) {
+        state.providerId = value;
+        state.apiKeyProviderId = value;
+        await render(state);
+        return;
+    }
     if (interaction.customId.startsWith('omo_login_provider:')) {
         if (state.login)
             return;
@@ -153,6 +122,11 @@ export async function handleOmoLoginSelect(interaction) {
                     switch (event.type) {
                         case 'url':
                             state.url = event.url;
+                            void render(state);
+                            return;
+                        case 'device':
+                            state.url = event.url;
+                            state.deviceCode = event.code;
                             void render(state);
                             return;
                         case 'progress':
@@ -199,6 +173,14 @@ export async function handleOmoLoginButton(interaction) {
         await interaction.reply({ content: 'This login expired. Run /login again.', flags: MessageFlags.Ephemeral });
         return;
     }
+    if (interaction.customId.startsWith('omo_login_api_import:')) {
+        if (!state.apiKeyProviderId) {
+            await interaction.deferUpdate();
+            return;
+        }
+        await showOmoApiKeyFileModal(interaction, state.hash);
+        return;
+    }
     if (interaction.customId.startsWith('omo_login_input:')) {
         const pending = state.pendingInput;
         if (!pending) {
@@ -236,6 +218,13 @@ export async function handleOmoLoginModalSubmit(interaction) {
     }
     await interaction.deferUpdate();
     state.interaction = interaction;
+    if (interaction.customId.startsWith('omo_login_api_file:')) {
+        if (!state.apiKeyProviderId)
+            return;
+        state.result = await importOmoApiKeyFile(interaction, state.apiKeyProviderId);
+        await render(state);
+        return;
+    }
     const pending = state.pendingInput;
     const value = interaction.fields.getTextInputValue('value').trim();
     if (!pending || !state.login || !value)
