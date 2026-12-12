@@ -57,7 +57,7 @@ vi.mock('../omo/login.js', () => ({
       answer: async (_requestId: string, value: string) => {
         if (value === 'Copy code login (headless)') {
           onEvent({ type: 'url', url: 'https://claude.ai/oauth/authorize?headless=1' })
-        } else if (value === 'account-2') {
+        } else if (value === '') {
           onEvent({ type: 'url', url: 'https://claude.ai/oauth/authorize?account=2' })
           onEvent({
             type: 'input',
@@ -104,13 +104,15 @@ describe('omo login', () => {
       customId: reply.components[0].toJSON().components[0].custom_id,
       showModal,
     } as unknown as ButtonInteraction)
-    expect(showModal.mock.calls[0]?.[0].toJSON().components[0].components[0].label).toBe('Response')
+    const input = showModal.mock.calls[0]?.[0].toJSON().components[0].components[0]
+    expect(input.label).toBe('Response')
+    expect(input.required).toBe(false)
     const modalId = showModal.mock.calls[0]?.[0].toJSON().custom_id
     await handleOmoLoginModalSubmit({
       customId: modalId,
       deferUpdate: async () => {},
       editReply: selectReply,
-      fields: { getTextInputValue: () => 'account-2' },
+      fields: { getTextInputValue: () => '' },
     } as unknown as ModalSubmitInteraction)
     expect(selectReply.mock.calls.at(-1)?.[0].content)
       .toContain('[Open the sign-in page](https://claude.ai/oauth/authorize?account=2)')

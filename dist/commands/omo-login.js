@@ -191,7 +191,7 @@ export async function handleOmoLoginButton(interaction) {
             .setCustomId('value')
             .setLabel(state.url || pending.placeholder?.startsWith('https://') ? 'Code or redirect URL' : 'Response')
             .setStyle(TextInputStyle.Paragraph)
-            .setRequired(true);
+            .setRequired(false);
         if (pending.placeholder)
             input.setPlaceholder(pending.placeholder.slice(0, 100));
         const modal = new ModalBuilder()
@@ -226,8 +226,8 @@ export async function handleOmoLoginModalSubmit(interaction) {
         return;
     }
     const pending = state.pendingInput;
-    const value = interaction.fields.getTextInputValue('value').trim();
-    if (!pending || !state.login || !value)
+    const value = interaction.fields.getTextInputValue('value')?.trim() ?? '';
+    if (!pending || !state.login)
         return;
     state.pendingInput = undefined;
     state.progress.push('Response sent, continuing sign-in...');

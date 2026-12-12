@@ -235,7 +235,7 @@ export async function handleOmoLoginButton(interaction: ButtonInteraction): Prom
       .setCustomId('value')
       .setLabel(state.url || pending.placeholder?.startsWith('https://') ? 'Code or redirect URL' : 'Response')
       .setStyle(TextInputStyle.Paragraph)
-      .setRequired(true)
+      .setRequired(false)
     if (pending.placeholder) input.setPlaceholder(pending.placeholder.slice(0, 100))
     const modal = new ModalBuilder()
       .setCustomId(`omo_login_modal:${state.hash}`)
@@ -270,8 +270,8 @@ export async function handleOmoLoginModalSubmit(interaction: ModalSubmitInteract
     return
   }
   const pending = state.pendingInput
-  const value = interaction.fields.getTextInputValue('value').trim()
-  if (!pending || !state.login || !value) return
+  const value = interaction.fields.getTextInputValue('value')?.trim() ?? ''
+  if (!pending || !state.login) return
   state.pendingInput = undefined
   state.progress.push('Response sent, continuing sign-in...')
   await render(state)
