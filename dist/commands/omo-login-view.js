@@ -22,13 +22,16 @@ export function renderOmoLoginContent(state) {
     if (state.deviceCode)
         lines.push(`Enter device code: \`${state.deviceCode}\``);
     if (state.pendingInput) {
-        lines.push(`2. If the browser ends on a localhost page that does not load, copy the whole address from the address bar and press **Paste code / URL**.`);
+        lines.push(state.pendingInput.title);
+        if (url) {
+            lines.push('If the browser ends on a localhost page that does not load, copy the whole address from the address bar and press **Paste code / URL**.');
+        }
     }
     if (state.pendingSelect)
         lines.push(state.pendingSelect.title);
     for (const text of state.progress.slice(-3))
         lines.push(`> ${text.slice(0, 300)}`);
-    if (!url && !state.pendingSelect && state.progress.length === 0)
+    if (!url && !state.pendingInput && !state.pendingSelect && state.progress.length === 0)
         lines.push('Starting login...');
     return lines.join('\n').slice(0, 2000);
 }
@@ -56,7 +59,7 @@ export function renderOmoLoginComponents(state) {
     if (state.pendingInput) {
         buttons.push(new ButtonBuilder()
             .setCustomId(`omo_login_input:${state.hash}`)
-            .setLabel('Paste code / URL')
+            .setLabel(state.url || state.pendingInput.placeholder?.startsWith('https://') ? 'Paste code / URL' : 'Enter response')
             .setStyle(ButtonStyle.Primary));
     }
     buttons.push(new ButtonBuilder()

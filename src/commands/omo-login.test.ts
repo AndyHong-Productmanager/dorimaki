@@ -13,7 +13,7 @@ import {
 } from './omo-login.js'
 import type { OmoLoginEvent } from '../omo/login.js'
 
-let loginMode: 'browser' | 'headless' | 'device' = 'browser'
+let loginMode: 'browser' | 'headless' | 'device' | 'account' = 'browser'
 
 beforeEach(() => { loginMode = 'browser' })
 
@@ -39,6 +39,13 @@ vi.mock('../omo/login.js', () => ({
         title: 'Select Anthropic login method:',
         options: ['Browser login (default)', 'Copy code login (headless)'],
       })
+    } else if (loginMode === 'account') {
+      onEvent({
+        type: 'input',
+        requestId: 'account-name',
+        title: 'Choose a name for your Claude account',
+        placeholder: 'account-2',
+      })
     } else {
       onEvent({
         type: 'device',
@@ -50,6 +57,14 @@ vi.mock('../omo/login.js', () => ({
       answer: async (_requestId: string, value: string) => {
         if (value === 'Copy code login (headless)') {
           onEvent({ type: 'url', url: 'https://claude.ai/oauth/authorize?headless=1' })
+        } else if (value === 'account-2') {
+          onEvent({ type: 'url', url: 'https://claude.ai/oauth/authorize?account=2' })
+          onEvent({
+            type: 'input',
+            requestId: 'paste-code',
+            title: 'Paste the code Anthropic shows after you sign in:',
+            placeholder: 'Paste code',
+          })
         }
       },
       cancel: async () => {},
@@ -64,6 +79,43 @@ vi.mock('../omo/api-login.js', () => ({
 }))
 
 describe('omo login', () => {
+  test('shows the account-name prompt before the OAuth link is available', async () => {
+    loginMode = 'account'
+    const commandReply = vi.fn(async () => {})
+    await handleOmoLoginCommand({
+      deferReply: async () => {},
+      editReply: commandReply,
+    } as unknown as ChatInputCommandInteraction)
+    const providerId = commandReply.mock.calls.at(-1)?.[0].components[0].toJSON().components[0]?.custom_id
+    const selectReply = vi.fn(async () => {})
+    await handleOmoLoginSelect({
+      customId: providerId,
+      values: ['anthropic-subscription'],
+      deferUpdate: async () => {},
+      editReply: selectReply,
+    } as unknown as StringSelectMenuInteraction)
+
+    const reply = selectReply.mock.calls.at(-1)?.[0]
+    expect(reply.content).toContain('Choose a name for your Claude account')
+    expect(reply.components[0].toJSON().components[0].label).toBe('Enter response')
+
+    const showModal = vi.fn(async () => {})
+    await handleOmoLoginButton({
+      customId: reply.components[0].toJSON().components[0].custom_id,
+      showModal,
+    } as unknown as ButtonInteraction)
+    expect(showModal.mock.calls[0]?.[0].toJSON().components[0].components[0].label).toBe('Response')
+    const modalId = showModal.mock.calls[0]?.[0].toJSON().custom_id
+    await handleOmoLoginModalSubmit({
+      customId: modalId,
+      deferUpdate: async () => {},
+      editReply: selectReply,
+      fields: { getTextInputValue: () => 'account-2' },
+    } as unknown as ModalSubmitInteraction)
+    expect(selectReply.mock.calls.at(-1)?.[0].content)
+      .toContain('[Open the sign-in page](https://claude.ai/oauth/authorize?account=2)')
+  })
+
   test('shows the sign-in link when Anthropic sends it in the paste prompt', async () => {
     const commandReply = vi.fn(async () => {})
     await handleOmoLoginCommand({

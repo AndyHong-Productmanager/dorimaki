@@ -233,7 +233,7 @@ export async function handleOmoLoginButton(interaction: ButtonInteraction): Prom
     }
     const input = new TextInputBuilder()
       .setCustomId('value')
-      .setLabel('Code or redirect URL')
+      .setLabel(state.url || pending.placeholder?.startsWith('https://') ? 'Code or redirect URL' : 'Response')
       .setStyle(TextInputStyle.Paragraph)
       .setRequired(true)
     if (pending.placeholder) input.setPlaceholder(pending.placeholder.slice(0, 100))
@@ -273,7 +273,7 @@ export async function handleOmoLoginModalSubmit(interaction: ModalSubmitInteract
   const value = interaction.fields.getTextInputValue('value').trim()
   if (!pending || !state.login || !value) return
   state.pendingInput = undefined
-  state.progress.push('Code received, finishing sign-in...')
+  state.progress.push('Response sent, continuing sign-in...')
   await render(state)
   await state.login.answer(pending.requestId, value)
     .catch((e) => logger.warn('[OMO LOGIN] failed to submit code:', e))
