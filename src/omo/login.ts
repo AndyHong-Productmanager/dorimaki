@@ -18,6 +18,7 @@ export type OmoAuthProvider = {
   id: string
   name: string
   configured: boolean
+  loginId?: string
 }
 
 export type OmoLoginEvent =
@@ -43,6 +44,7 @@ export async function listOmoOAuthProviders(): Promise<OmoAuthProvider[]> {
       id: row.id,
       name: typeof row.name === 'string' ? row.name : row.id,
       configured: row.status?.configured === true,
+      ...(typeof row.loginId === 'string' ? { loginId: row.loginId } : {}),
     }))
 }
 
@@ -55,6 +57,7 @@ export async function startOmoLogin({
 }): Promise<OmoLogin> {
   const control = await openControl(os.homedir())
   let finished = false
+  let accountPrompt: { id: string; existing: string[]; suggested: string } | undefined
 
   const unsubscribe = control.conn.onRecord((record: OmoRecord) => {
     if (finished || record.sessionId !== control.handle) return
@@ -90,10 +93,15 @@ export async function startOmoLogin({
             options: record.options.map(String),
           })
         } else if (record.method === 'input') {
+          const title = String(record.title ?? 'Enter a value')
+          const match = /^Name for this account \(existing: ([^;]+); press Enter to add ([\w-]+)/.exec(title)
+          accountPrompt = provider === 'anthropic-subscription' && match
+            ? { id: String(record.id), existing: match[1].split(',').map(name => name.trim()), suggested: match[2] }
+            : undefined
           onEvent({
             type: 'input',
             requestId: String(record.id),
-            title: String(record.title ?? 'Enter a value'),
+            title,
             placeholder: typeof record.placeholder === 'string' ? record.placeholder : undefined,
           })
         }
@@ -120,6 +128,13 @@ export async function startOmoLogin({
 
   return {
     async answer(requestId, value) {
+      if (accountPrompt?.id === requestId) {
+        if (!value || accountPrompt.existing.includes(value)) {
+          value = accountPrompt.suggested
+          onEvent({ type: 'progress', text: `Adding Claude account: ${value}` })
+        }
+        accountPrompt = undefined
+      }
       await control.conn.call('extension_ui_response', {
         sessionId: control.handle,
         uiRequestId: requestId,

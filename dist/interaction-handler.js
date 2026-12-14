@@ -24,6 +24,7 @@ import { handleModelCommand, handleProviderSelectMenu, handleModelSelectMenu, ha
 import { handleLoginCommand, handleLoginSelect, handleLoginTextButton, handleLoginTextModalSubmit, handleLoginApiKeyButton, handleOAuthCodeButton, handleOAuthCodeModalSubmit, handleApiKeyModalSubmit, } from './commands/login.js';
 import { handleOmoLoginButton, handleOmoLoginCommand, handleOmoLoginModalSubmit, handleOmoLoginSelect, } from './commands/omo-login.js';
 import { isOmoEngine } from './omo/client.js';
+import { handleOmoLogoutCommand, handleOmoLogoutComponent } from './commands/omo-logout.js';
 import { handleTranscriptionApiKeyButton, handleTranscriptionApiKeyCommand, handleTranscriptionApiKeyModalSubmit, } from './commands/gemini-apikey.js';
 import { handleAgentCommand, handleAgentSelectMenu, handleQuickAgentCommand, handleQuickAgentAutocomplete, } from './commands/agent.js';
 import { handleAskQuestionSelectMenu } from './commands/ask-question.js';
@@ -242,12 +243,20 @@ export function registerInteractionHandler({ discordClient, appId, }) {
                         case 'model-variant':
                             await handleModelVariantCommand({ interaction, appId });
                             return;
+                        case 'logout':
                         case 'login':
                             if (!hasDorimakiAdminPermission(interaction.member, interaction.guild)) {
                                 await interaction.reply({
                                     content: `Only server admins or users with the **Dorimaki** role can configure login credentials.`,
                                     flags: MessageFlags.Ephemeral,
                                 });
+                                return;
+                            }
+                            if (interaction.commandName === 'logout') {
+                                if (isOmoEngine())
+                                    await handleOmoLogoutCommand(interaction);
+                                else
+                                    await interaction.reply({ content: '/logout requires OmO.', flags: MessageFlags.Ephemeral });
                                 return;
                             }
                             if (isOmoEngine()) {
@@ -345,7 +354,7 @@ export function registerInteractionHandler({ discordClient, appId, }) {
                         return;
                     }
                     const customId = interaction.customId;
-                    if (customId.startsWith('omo_login_')) {
+                    if (customId.startsWith('omo_login_') || customId.startsWith('omo_logout:')) {
                         if (!hasDorimakiAdminPermission(interaction.member, interaction.guild)) {
                             await interaction.reply({
                                 content: `Only server admins or users with the **Dorimaki** role can configure login credentials.`,
@@ -353,7 +362,10 @@ export function registerInteractionHandler({ discordClient, appId, }) {
                             });
                             return;
                         }
-                        await handleOmoLoginButton(interaction);
+                        if (customId.startsWith('omo_logout:'))
+                            await handleOmoLogoutComponent(interaction);
+                        else
+                            await handleOmoLoginButton(interaction);
                         return;
                     }
                     if (customId.startsWith('transcription_apikey:')) {
@@ -433,7 +445,7 @@ export function registerInteractionHandler({ discordClient, appId, }) {
                         return;
                     }
                     const customId = interaction.customId;
-                    if (customId.startsWith('omo_login_')) {
+                    if (customId.startsWith('omo_login_') || customId.startsWith('omo_logout:')) {
                         if (!hasDorimakiAdminPermission(interaction.member, interaction.guild)) {
                             await interaction.reply({
                                 content: `Only server admins or users with the **Dorimaki** role can configure login credentials.`,
@@ -441,7 +453,10 @@ export function registerInteractionHandler({ discordClient, appId, }) {
                             });
                             return;
                         }
-                        await handleOmoLoginSelect(interaction);
+                        if (customId.startsWith('omo_logout:'))
+                            await handleOmoLogoutComponent(interaction);
+                        else
+                            await handleOmoLoginSelect(interaction);
                         return;
                     }
                     if (customId.startsWith('fork_select:')) {

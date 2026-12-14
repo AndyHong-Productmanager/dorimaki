@@ -347,6 +347,11 @@ export async function registerCommands({
       .setDMPermission(false)
       .toJSON(),
     new SlashCommandBuilder()
+      .setName('logout')
+      .setDescription('Sign out one saved OmO OAuth account before using /login again')
+      .setDMPermission(false)
+      .toJSON(),
+    new SlashCommandBuilder()
       .setName('login')
       .setDescription(
         truncateCommandDescription('Authenticate with an AI provider (OAuth or API key). Use this instead of /connect'),

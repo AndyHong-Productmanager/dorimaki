@@ -74,6 +74,7 @@ import {
   handleOmoLoginSelect,
 } from './commands/omo-login.js'
 import { isOmoEngine } from './omo/client.js'
+import { handleOmoLogoutCommand, handleOmoLogoutComponent } from './commands/omo-logout.js'
 import {
   handleTranscriptionApiKeyButton,
   handleTranscriptionApiKeyCommand,
@@ -380,12 +381,18 @@ export function registerInteractionHandler({
               await handleModelVariantCommand({ interaction, appId })
               return
 
+            case 'logout':
             case 'login':
               if (!hasDorimakiAdminPermission(interaction.member, interaction.guild)) {
                 await interaction.reply({
                   content: `Only server admins or users with the **Dorimaki** role can configure login credentials.`,
                   flags: MessageFlags.Ephemeral,
                 })
+                return
+              }
+              if (interaction.commandName === 'logout') {
+                if (isOmoEngine()) await handleOmoLogoutCommand(interaction)
+                else await interaction.reply({ content: '/logout requires OmO.', flags: MessageFlags.Ephemeral })
                 return
               }
               if (isOmoEngine()) {
@@ -510,7 +517,7 @@ export function registerInteractionHandler({
 
           const customId = interaction.customId
 
-          if (customId.startsWith('omo_login_')) {
+          if (customId.startsWith('omo_login_') || customId.startsWith('omo_logout:')) {
             if (!hasDorimakiAdminPermission(interaction.member, interaction.guild)) {
               await interaction.reply({
                 content: `Only server admins or users with the **Dorimaki** role can configure login credentials.`,
@@ -518,7 +525,8 @@ export function registerInteractionHandler({
               })
               return
             }
-            await handleOmoLoginButton(interaction)
+            if (customId.startsWith('omo_logout:')) await handleOmoLogoutComponent(interaction)
+            else await handleOmoLoginButton(interaction)
             return
           }
 
@@ -613,7 +621,7 @@ export function registerInteractionHandler({
 
           const customId = interaction.customId
 
-          if (customId.startsWith('omo_login_')) {
+          if (customId.startsWith('omo_login_') || customId.startsWith('omo_logout:')) {
             if (!hasDorimakiAdminPermission(interaction.member, interaction.guild)) {
               await interaction.reply({
                 content: `Only server admins or users with the **Dorimaki** role can configure login credentials.`,
@@ -621,7 +629,8 @@ export function registerInteractionHandler({
               })
               return
             }
-            await handleOmoLoginSelect(interaction)
+            if (customId.startsWith('omo_logout:')) await handleOmoLogoutComponent(interaction)
+            else await handleOmoLoginSelect(interaction)
             return
           }
 
