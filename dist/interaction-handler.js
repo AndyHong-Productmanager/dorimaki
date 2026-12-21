@@ -20,6 +20,7 @@ import { handleDiffCommand } from './commands/diff.js';
 import { handleForkCommand, handleForkSelectMenu, } from './commands/fork.js';
 import { handleForkSubagentCommand, handleForkSubagentSelectMenu, } from './commands/fork-subagent.js';
 import { handleBtwCommand } from './commands/btw.js';
+import { modelShortcuts } from './commands/model-shortcuts.js';
 import { handleModelCommand, handleProviderSelectMenu, handleModelSelectMenu, handleModelScopeSelectMenu, } from './commands/model.js';
 import { handleLoginCommand, handleLoginSelect, handleLoginTextButton, handleLoginTextModalSubmit, handleLoginApiKeyButton, handleOAuthCodeButton, handleOAuthCodeModalSubmit, handleApiKeyModalSubmit, } from './commands/login.js';
 import { handleOmoLoginButton, handleOmoLoginCommand, handleOmoLoginModalSubmit, handleOmoLoginSelect, } from './commands/omo-login.js';
@@ -56,6 +57,9 @@ function serialIngressChannelId(interaction) {
         return undefined;
     }
     const name = interaction.commandName;
+    if (modelShortcuts.some((shortcut) => shortcut.name === name)) {
+        return interaction.channelId ?? undefined;
+    }
     if (name.endsWith('-cmd') || name.endsWith('-skill') || name.endsWith('-mcp-prompt')) {
         return interaction.channelId ?? undefined;
     }
@@ -171,6 +175,11 @@ export function registerInteractionHandler({ discordClient, appId, }) {
                             content: `You don't have permission to use this command.\nTo use Dorimaki, ask a server admin to give you the **Dorimaki** role.`,
                             flags: MessageFlags.Ephemeral,
                         });
+                        return;
+                    }
+                    const shortcut = modelShortcuts.find(({ name }) => name === interaction.commandName);
+                    if (shortcut) {
+                        await handleModelCommand({ interaction, appId, shortcut });
                         return;
                     }
                     switch (interaction.commandName) {

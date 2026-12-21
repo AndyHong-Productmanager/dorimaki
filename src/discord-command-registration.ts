@@ -17,6 +17,8 @@ import {
   buildQuickAgentCommandDescription,
 } from './commands/agent.js'
 import { isSkillAllowed } from './skill-filter.js'
+import { modelShortcuts } from './commands/model-shortcuts.js'
+import { isOmoEngine } from './omo/client.js'
 
 const cliLogger = createLogger(LogPrefix.CLI)
 
@@ -339,6 +341,13 @@ export async function registerCommands({
       )
       .setDMPermission(false)
       .toJSON(),
+    ...(isOmoEngine() ? modelShortcuts.map(({ name, label }) =>
+      new SlashCommandBuilder()
+        .setName(name)
+        .setDescription(`${label} · 현재 스레드만 변경`)
+        .setDMPermission(false)
+        .toJSON(),
+    ) : []),
     new SlashCommandBuilder()
       .setName('model-variant')
       .setDescription(

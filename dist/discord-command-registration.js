@@ -8,6 +8,8 @@ import { createLogger, LogPrefix } from './logger.js';
 import { store } from './store.js';
 import { sanitizeAgentName, buildQuickAgentCommandDescription, } from './commands/agent.js';
 import { isSkillAllowed } from './skill-filter.js';
+import { modelShortcuts } from './commands/model-shortcuts.js';
+import { isOmoEngine } from './omo/client.js';
 const cliLogger = createLogger(LogPrefix.CLI);
 // Commands to skip when registering user commands (reserved names)
 export const SKIP_USER_COMMANDS = ['init'];
@@ -237,6 +239,11 @@ export async function registerCommands({ token, appId, guildIds, userCommands = 
             .setDescription(truncateCommandDescription('Set model preference, change thinking level, or clear overrides'))
             .setDMPermission(false)
             .toJSON(),
+        ...(isOmoEngine() ? modelShortcuts.map(({ name, label }) => new SlashCommandBuilder()
+            .setName(name)
+            .setDescription(`${label} · 현재 스레드만 변경`)
+            .setDMPermission(false)
+            .toJSON()) : []),
         new SlashCommandBuilder()
             .setName('model-variant')
             .setDescription(truncateCommandDescription('Change thinking level for current model. Tied to the model; lost when you switch models'))

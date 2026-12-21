@@ -51,6 +51,7 @@ import {
   handleForkSubagentSelectMenu,
 } from './commands/fork-subagent.js'
 import { handleBtwCommand } from './commands/btw.js'
+import { modelShortcuts } from './commands/model-shortcuts.js'
 import {
   handleModelCommand,
   handleProviderSelectMenu,
@@ -138,6 +139,9 @@ function serialIngressChannelId(interaction: Interaction): string | undefined {
     return undefined
   }
   const name = interaction.commandName
+  if (modelShortcuts.some((shortcut) => shortcut.name === name)) {
+    return interaction.channelId ?? undefined
+  }
   if (name.endsWith('-cmd') || name.endsWith('-skill') || name.endsWith('-mcp-prompt')) {
     return interaction.channelId ?? undefined
   }
@@ -288,6 +292,12 @@ export function registerInteractionHandler({
               content: `You don't have permission to use this command.\nTo use Dorimaki, ask a server admin to give you the **Dorimaki** role.`,
               flags: MessageFlags.Ephemeral,
             })
+            return
+          }
+
+          const shortcut = modelShortcuts.find(({ name }) => name === interaction.commandName)
+          if (shortcut) {
+            await handleModelCommand({ interaction, appId, shortcut })
             return
           }
 

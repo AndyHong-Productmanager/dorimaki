@@ -296,7 +296,7 @@ export async function getCurrentModelInfo({ sessionId, channelId, appId, agentPr
  * Handle the /model slash command.
  * Shows a select menu with available providers.
  */
-export async function handleModelCommand({ interaction, appId, }) {
+export async function handleModelCommand({ interaction, appId, shortcut, }) {
     modelLogger.log('[MODEL] handleModelCommand called');
     // Defer reply immediately to avoid 3-second timeout
     await interaction.deferReply();
@@ -348,6 +348,23 @@ export async function handleModelCommand({ interaction, appId, }) {
             return;
         }
         const effectiveAppId = appId;
+        if (shortcut) {
+            if (!thread || !sessionId) {
+                await interaction.editReply({ content: '세션이 연결된 스레드에서만 모델을 변경할 수 있습니다.' });
+                return;
+            }
+            const { providerId, modelId, variant, label } = shortcut;
+            const { data } = await getClient().provider.list({ directory: projectDirectory });
+            if (!isOmoEngine() ||
+                !data?.connected.includes(providerId) ||
+                !getThinkingValuesForModel({ providers: data.all, providerId, modelId }).includes(variant)) {
+                await interaction.editReply({ content: `${label}을 사용할 수 없습니다. /model 목록과 로그인 상태를 확인하세요.` });
+                return;
+            }
+            await setSessionModel({ sessionId, modelId: `${providerId}/${modelId}`, variant });
+            await interaction.editReply({ content: `현재 스레드: **${label}** · 다음 요청부터 적용됩니다.` });
+            return;
+        }
         if (thread && sessionId) {
             await ensureSessionPreferencesSnapshot({
                 sessionId,
