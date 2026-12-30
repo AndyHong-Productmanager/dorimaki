@@ -410,16 +410,18 @@ async function syncSessionToThread({ client, discordClient, directory, channelId
     const batched = batchChunksForDiscord(chunks);
     if (signal.aborted)
         return;
-    const sent = await sendSessionPartBatches({ thread, batches: batched });
-    for (const batch of sent) {
-        if (signal.aborted)
-            return;
-        await setPartMessagesBatch(batch.partIds.map((partId) => ({
-            partId,
-            messageId: batch.message.id,
-            threadId: thread.id,
-        })));
-    }
+    await sendSessionPartBatches({
+        thread,
+        batches: batched,
+        signal,
+        onSent: ({ partIds, message }) => {
+            return setPartMessagesBatch(partIds.map((partId) => ({
+                partId,
+                messageId: message.id,
+                threadId: thread.id,
+            })));
+        },
+    });
 }
 // Pulse typing indicator for sessions that are currently busy.
 // Takes the global session statuses map (already fetched) and sends
@@ -474,6 +476,7 @@ async function syncDirectory({ target, discordClient, }) {
     const controller = new AbortController();
     activeDirectorySyncs.set(directory, controller);
     const timeout = setTimeout(() => {
+        logger.warn(`[EXTERNAL_SYNC] Sync of ${directory} aborted after ${SYNC_PER_DIRECTORY_TIMEOUT_MS}ms, continuing on a later poll`);
         controller.abort(new Error(`Sync timed out after ${SYNC_PER_DIRECTORY_TIMEOUT_MS}ms for ${directory}`));
     }, SYNC_PER_DIRECTORY_TIMEOUT_MS);
     try {

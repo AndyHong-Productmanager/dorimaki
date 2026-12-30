@@ -968,6 +968,10 @@ export class ThreadSessionRuntime {
   // Ingress and event handling both flow through this queue to keep ordering
   // deterministic and avoid interleaving shared mutable structures.
   private actionQueue: Array<() => Promise<void>> = []
+  // One action that never settles would block every later event and user
+  // message of this thread, so the queue moves on after this long. It is well
+  // above the slowest bounded step (opening an omo session: 3 minutes).
+  private static ACTION_TIMEOUT_MS = 10 * 60 * 1000
   private processingAction = false
 
   // Lightweight promise chain for serializing preprocess callbacks.
@@ -998,7 +1002,7 @@ export class ThreadSessionRuntime {
       void this.dispatchAction(async () => {
         await this.sentPartIdsBootstrap
         await this.handleEvent(event)
-      })
+      }, `event ${event.type}`)
     })
     this.persistEventBufferDebounced = createDebouncedProcessFlush({
       waitMs: ThreadSessionRuntime.EVENT_BUFFER_DB_FLUSH_MS,
@@ -1825,7 +1829,7 @@ export class ThreadSessionRuntime {
   // ── Serialized Action Queue (§7.4) ──────────────────────────
   // Serializes event handling + local-queue state mutations.
 
-  async dispatchAction(action: () => Promise<void>): Promise<void> {
+  async dispatchAction(action: () => Promise<void>, label = 'thread action'): Promise<void> {
     if (this.disposed) {
       return
     }
@@ -1835,7 +1839,17 @@ export class ThreadSessionRuntime {
           resolve()
           return
         }
-        const result = await action().catch((e) => new OpenCodeSdkError({ operation: 'dispatchAction', cause: e }))
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const stuck = new Promise<Error>((resolveStuck) => {
+          timer = setTimeout(() => {
+            resolveStuck(this.reportStuckAction(label))
+          }, ThreadSessionRuntime.ACTION_TIMEOUT_MS)
+        })
+        const result = await Promise.race([
+          action().catch((e) => new OpenCodeSdkError({ operation: 'dispatchAction', cause: e })),
+          stuck,
+        ])
+        clearTimeout(timer)
         if (result instanceof Error) {
           reject(result)
           return
@@ -1844,6 +1858,22 @@ export class ThreadSessionRuntime {
       })
       void this.processActionQueue()
     })
+  }
+
+  private reportStuckAction(label: string): Error {
+    const minutes = ThreadSessionRuntime.ACTION_TIMEOUT_MS / 60_000
+    const error = new Error(`Thread was stuck on "${label}" for ${minutes} minutes`)
+    logger.error(
+      `[ACTION QUEUE] ${error.message}, continuing threadId=${this.threadId} waiting=${this.actionQueue.length}`,
+    )
+    void notifyError(error, 'Thread action queue was stuck')
+    // Not awaited: Discord sending may be the very thing that hangs.
+    void sendThreadMessage(this.thread, `⚠️ ${error.message}. Continuing with what was waiting.`, {
+      flags: NOTIFY_MESSAGE_FLAGS,
+    }).catch((e) => {
+      discordLogger.error('Failed to send stuck thread notice:', e)
+    })
+    return error
   }
 
   // Process serialized action queue. Uses try/finally to guarantee
@@ -3721,7 +3751,7 @@ export class ThreadSessionRuntime {
       if (!input.noReply) {
         this.markQueueDispatchBusy(session.id)
       }
-    })
+    }, 'submit user message')
 
     if (skippedBySessionGuard) {
       return { queued: false }

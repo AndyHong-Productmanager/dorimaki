@@ -28,6 +28,8 @@ const translators = new Map();
 const sessionStatus = new Map();
 const pendingUi = new Map();
 const injectedSystemPrompts = new Map();
+/** Handles already reported as unmapped, so each one is logged once. */
+const unroutedHandles = new Set();
 function emitToAll(event) {
     if (event.type === 'session.status' && event.properties.sessionID) {
         sessionStatus.set(event.properties.sessionID, event.properties.status);
@@ -65,8 +67,13 @@ function handleRecord(record) {
         return;
     }
     const sessionID = sessionIdForHandle(record.sessionId);
-    if (!sessionID)
+    if (!sessionID) {
+        if (record.type === 'message_end' && record.sessionId && !unroutedHandles.has(record.sessionId)) {
+            unroutedHandles.add(record.sessionId);
+            logger.warn(`[OMO CLIENT] dropping events of ${record.sessionId}: no dorimaki session is mapped to it`);
+        }
         return;
+    }
     switch (record.type) {
         case 'model_changed':
             setLiveModel(sessionID, modelRefFromState(record.model));
@@ -134,6 +141,7 @@ subscribeOmoServerLifecycle((event) => {
     forgetControlSessions();
     clearOmoCatalog();
     pendingUi.clear();
+    unroutedHandles.clear();
     for (const sessionID of forgetAllSessions()) {
         if (sessionStatus.get(sessionID)?.type === 'idle')
             continue;
@@ -326,8 +334,13 @@ export function createOmoClient({ directory }) {
                 return { error: new Error(`Session not found: ${sessionID}`) };
             return { data: metaToSession(meta) };
         },
-        async list() {
-            return { data: listSessionMetas().map(metaToSession) };
+        /** Newest first. `start` keeps sessions updated at or after that time (ms). */
+        async list(params = {}) {
+            const { directory: cwd, start, limit } = params;
+            const metas = listSessionMetas().filter((meta) => {
+                return (cwd === undefined || meta.cwd === cwd) && (start === undefined || meta.updated >= start);
+            });
+            return { data: metas.slice(0, limit).map(metaToSession) };
         },
         async messages({ sessionID, limit }) {
             const conn = await getConnection();

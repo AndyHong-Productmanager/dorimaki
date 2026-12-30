@@ -7,6 +7,7 @@ import {
   resolveFooterMentionUserId,
   resolveGuildMessageMember,
   resolveThreadFooterMentionUserId,
+  sendSessionPartBatches,
   splitMarkdownForDiscord,
 } from './discord-utils.js'
 import type { ThreadChannel } from 'discord.js'
@@ -448,6 +449,33 @@ describe('resolveThreadFooterMentionUserId', () => {
       thread,
     })).resolves.toBe('user-2')
     expect(fetched).toBe(true)
+  })
+})
+
+describe('sendSessionPartBatches', () => {
+  test('records each message as it is sent and stops when aborted', async () => {
+    const controller = new AbortController()
+    let sends = 0
+    const thread = {
+      send: async () => {
+        sends += 1
+        if (sends === 2) controller.abort()
+        return { id: `m${sends}` }
+      },
+    } as unknown as ThreadChannel
+    const recorded: Array<[string[], string]> = []
+
+    await sendSessionPartBatches({
+      thread,
+      batches: ['a', 'b', 'c'].map((id) => ({ partIds: [id], content: id, kind: 'text' as const })),
+      signal: controller.signal,
+      onSent: async ({ partIds, message }) => {
+        recorded.push([partIds, message.id])
+      },
+    })
+
+    expect(sends).toBe(2)
+    expect(recorded).toEqual([[['a'], 'm1'], [['b'], 'm2']])
   })
 })
 

@@ -600,10 +600,15 @@ export async function sendSessionPartMessage(thread, content, options) {
         leadWithBlankLine: options?.leadWithBlankLine === true,
     }), { flags: options?.flags });
 }
-export async function sendSessionPartBatches({ thread, batches, }) {
-    const sent = [];
+/**
+ * Send batches in order. `onSent` runs right after each message, so callers
+ * keep their progress when a later send fails or `signal` aborts the rest.
+ */
+export async function sendSessionPartBatches({ thread, batches, signal, onSent, }) {
     let previousKind;
     for (const batch of batches) {
+        if (signal?.aborted)
+            return;
         const message = await sendSessionPartMessage(thread, batch.content, {
             leadWithBlankLine: shouldLeadWithBlankLine({
                 previousKind,
@@ -611,9 +616,8 @@ export async function sendSessionPartBatches({ thread, batches, }) {
             }),
         });
         previousKind = batch.kind;
-        sent.push({ partIds: batch.partIds, message });
+        await onSent?.({ partIds: batch.partIds, message });
     }
-    return sent;
 }
 export function isThreadChannelType(type) {
     return [

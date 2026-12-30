@@ -814,16 +814,24 @@ export async function sendSessionPartMessage(
   )
 }
 
+/**
+ * Send batches in order. `onSent` runs right after each message, so callers
+ * keep their progress when a later send fails or `signal` aborts the rest.
+ */
 export async function sendSessionPartBatches({
   thread,
   batches,
+  signal,
+  onSent,
 }: {
   thread: ThreadChannel
   batches: SessionChunk[]
-}) {
-  const sent: Array<{ partIds: string[]; message: Message }> = []
+  signal?: AbortSignal
+  onSent?: (sent: { partIds: string[]; message: Message }) => Promise<void>
+}): Promise<void> {
   let previousKind: SessionChunk['kind'] | undefined
   for (const batch of batches) {
+    if (signal?.aborted) return
     const message = await sendSessionPartMessage(thread, batch.content, {
       leadWithBlankLine: shouldLeadWithBlankLine({
         previousKind,
@@ -831,9 +839,8 @@ export async function sendSessionPartBatches({
       }),
     })
     previousKind = batch.kind
-    sent.push({ partIds: batch.partIds, message })
+    await onSent?.({ partIds: batch.partIds, message })
   }
-  return sent
 }
 
 export function isThreadChannelType(type: number): boolean {

@@ -78,14 +78,17 @@ export async function handleResumeCommand({ command, }) {
                 await sendThreadMessage(thread, `*Skipped ${skippedCount} older assistant parts...*`);
             }
             const batched = batchChunksForDiscord(chunks);
-            const sent = await sendSessionPartBatches({ thread, batches: batched });
-            for (const batch of sent) {
-                await setPartMessagesBatch(batch.partIds.map((partId) => ({
-                    partId,
-                    messageId: batch.message.id,
-                    threadId: thread.id,
-                })));
-            }
+            await sendSessionPartBatches({
+                thread,
+                batches: batched,
+                onSent: ({ partIds, message }) => {
+                    return setPartMessagesBatch(partIds.map((partId) => ({
+                        partId,
+                        messageId: message.id,
+                        threadId: thread.id,
+                    })));
+                },
+            });
             const messageCount = messages.length;
             await sendThreadMessage(thread, `**Session resumed!** Loaded ${messageCount} messages.\n\nYou can now continue the conversation by sending messages in this thread.`);
         }

@@ -390,16 +390,19 @@ export async function handleForkSelectMenu(
         limit: 30,
       })
       const batched = batchChunksForDiscord(chunks)
-      const sent = await sendSessionPartBatches({ thread, batches: batched })
-      for (const batch of sent) {
-        await setPartMessagesBatch(
-          batch.partIds.map((partId) => ({
-            partId,
-            messageId: batch.message.id,
-            threadId: thread.id,
-          })),
-        )
-      }
+      await sendSessionPartBatches({
+        thread,
+        batches: batched,
+        onSent: ({ partIds, message }) => {
+          return setPartMessagesBatch(
+            partIds.map((partId) => ({
+              partId,
+              messageId: message.id,
+              threadId: thread.id,
+            })),
+          )
+        },
+      })
     }
 
     await sendThreadMessage(

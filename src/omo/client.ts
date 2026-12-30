@@ -66,6 +66,8 @@ const translators = new Map<string, OmoSessionTranslator>()
 const sessionStatus = new Map<string, Json>()
 const pendingUi = new Map<string, PendingUiRequest>()
 const injectedSystemPrompts = new Map<string, string>()
+/** Handles already reported as unmapped, so each one is logged once. */
+const unroutedHandles = new Set<string>()
 
 function emitToAll(event: TranslatedEvent): void {
   if (event.type === 'session.status' && event.properties.sessionID) {
@@ -105,7 +107,13 @@ function handleRecord(record: OmoRecord): void {
     return
   }
   const sessionID = sessionIdForHandle(record.sessionId)
-  if (!sessionID) return
+  if (!sessionID) {
+    if (record.type === 'message_end' && record.sessionId && !unroutedHandles.has(record.sessionId)) {
+      unroutedHandles.add(record.sessionId)
+      logger.warn(`[OMO CLIENT] dropping events of ${record.sessionId}: no dorimaki session is mapped to it`)
+    }
+    return
+  }
 
   switch (record.type) {
     case 'model_changed':
@@ -176,6 +184,7 @@ subscribeOmoServerLifecycle((event) => {
   forgetControlSessions()
   clearOmoCatalog()
   pendingUi.clear()
+  unroutedHandles.clear()
   for (const sessionID of forgetAllSessions()) {
     if (sessionStatus.get(sessionID)?.type === 'idle') continue
     emitToAll({
@@ -375,8 +384,13 @@ export function createOmoClient({ directory }: OmoClientOptions) {
       return { data: metaToSession(meta) }
     },
 
-    async list() {
-      return { data: listSessionMetas().map(metaToSession) }
+    /** Newest first. `start` keeps sessions updated at or after that time (ms). */
+    async list(params: { directory?: string; start?: number; limit?: number } = {}) {
+      const { directory: cwd, start, limit } = params
+      const metas = listSessionMetas().filter((meta) => {
+        return (cwd === undefined || meta.cwd === cwd) && (start === undefined || meta.updated >= start)
+      })
+      return { data: metas.slice(0, limit).map(metaToSession) }
     },
 
     async messages({ sessionID, limit }: { sessionID: string; limit?: number }) {
